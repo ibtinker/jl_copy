@@ -1,10 +1,13 @@
 @echo off
-setlocal EnableExtensions
+setlocal EnableExtensions EnableDelayedExpansion
 title ECAP - Prepare JL Database
 color 1F
 
 set "PS64=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
 set "PS32=%SystemRoot%\SysWOW64\WindowsPowerShell\v1.0\powershell.exe"
+
+REM  A carriage-return character, so progress can update one line in place
+for /f %%a in ('copy /Z "%~dpf0" nul') do set "CR=%%a"
 
 echo ============================================================
 echo    ECAP Processing Services - JL Database Export Tool
@@ -62,6 +65,7 @@ for %%F in ("%DBPATH%") do set "DBNAME=%%~nxF"
 set "WORKDIR=%TEMP%\ECAP_JL_Export"
 set "ZIPNAME=%TODAY% JL For ECAP.zip"
 set "ZIPPATH=%DESKTOP%\%ZIPNAME%"
+set "FLAG=%WORKDIR%\finished.flag"
 
 REM ============================================================
 REM  4. Copy the database to a temporary folder
@@ -77,6 +81,10 @@ if not exist "%WORKDIR%\%DBNAME%" (
     goto :fail
 )
 
+REM  Source size in MB, for the progress display
+set "SRCMB=0"
+for %%S in ("%WORKDIR%\%DBNAME%") do set /a SRCMB=%%~zS/1048576
+
 if exist "%ZIPPATH%" del /f /q "%ZIPPATH%"
 echo.
 echo  Creating zip file. This can take a few minutes.
@@ -86,11 +94,15 @@ echo.
 REM ============================================================
 REM  METHOD 1 - Compress-Archive (PowerShell 5 and later)
 REM ============================================================
-%PS64% -NoProfile -Command "$ProgressPreference='SilentlyContinue'; Compress-Archive -LiteralPath '%WORKDIR%\%DBNAME%' -DestinationPath '%ZIPPATH%' -Force" >nul 2>&1
+> "%WORKDIR%\run.bat" echo @echo off
+>>"%WORKDIR%\run.bat" echo %PS64% -NoProfile -Command "$ProgressPreference='SilentlyContinue'; Compress-Archive -LiteralPath '%WORKDIR%\%DBNAME%' -DestinationPath '%ZIPPATH%' -Force" ^>nul 2^>^&1
+>>"%WORKDIR%\run.bat" echo echo done^> "%FLAG%"
+call :runwatch
 if exist "%ZIPPATH%" goto :done
 
 REM ============================================================
 REM  METHOD 2 - JL's own zlibwapi.dll (works back to PowerShell 2)
+REM             This one prints its own progress.
 REM ============================================================
 set "DLL_PATH="
 if exist "%ProgramFiles(x86)%\Tuition\zlibwapi.dll" set "DLL_PATH=%ProgramFiles(x86)%\Tuition\zlibwapi.dll"
@@ -107,7 +119,11 @@ REM ============================================================
 REM  METHOD 3 - tar.exe (Windows 10 1803 and later)
 REM ============================================================
 if exist "%SystemRoot%\System32\tar.exe" (
-    "%SystemRoot%\System32\tar.exe" -a -c -f "%ZIPPATH%" -C "%WORKDIR%" "%DBNAME%" >nul 2>&1
+    if exist "%ZIPPATH%" del /f /q "%ZIPPATH%"
+    > "%WORKDIR%\run.bat" echo @echo off
+    >>"%WORKDIR%\run.bat" echo "%SystemRoot%\System32\tar.exe" -a -c -f "%ZIPPATH%" -C "%WORKDIR%" "%DBNAME%" ^>nul 2^>^&1
+    >>"%WORKDIR%\run.bat" echo echo done^> "%FLAG%"
+    call :runwatch
     if exist "%ZIPPATH%" goto :done
 )
 
@@ -171,6 +187,29 @@ echo  Please call ECAP at 347-598-8798 and we will help you.
 echo.
 pause
 exit /b 1
+
+REM ============================================================
+REM  Subroutine: run run.bat in the background and show the
+REM  zip file growing until it signals that it has finished
+REM ============================================================
+:runwatch
+if exist "%FLAG%" del /f /q "%FLAG%"
+start "" /b cmd /c "%WORKDIR%\run.bat"
+:runwatch_loop
+if exist "%FLAG%" goto :runwatch_end
+set "CUR=0"
+for %%S in ("%ZIPPATH%") do set /a CUR=%%~zS/1048576
+<nul set /p "=!CR!  Compressing... !CUR! MB written (source %SRCMB% MB)   "
+ping -n 2 127.0.0.1 >nul
+goto :runwatch_loop
+:runwatch_end
+set "CUR=0"
+for %%S in ("%ZIPPATH%") do set /a CUR=%%~zS/1048576
+<nul set /p "=!CR!  Compressing... !CUR! MB written (source %SRCMB% MB)   "
+echo.
+del /f /q "%FLAG%" 2>nul
+del /f /q "%WORKDIR%\run.bat" 2>nul
+exit /b 0
 
 REM ============================================================
 REM  Subroutine: zip using JL's zlibwapi.dll
