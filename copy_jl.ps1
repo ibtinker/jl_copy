@@ -1,14 +1,14 @@
 $db = (Get-ItemProperty 'HKCU:\Software\VB and VBA Program Settings\Tuition\Databases' -Name Master -ErrorAction SilentlyContinue).Master
 Write-Host ''
 Write-Host '============================================================' -ForegroundColor Cyan
-Write-Host '   ECAP Processing Services - JL Database Export' -ForegroundColor Cyan
+Write-Host '   ECAP - JL Database Export' -ForegroundColor Cyan
 Write-Host '============================================================' -ForegroundColor Cyan
 Write-Host ''
 if (-not $db -or -not (Test-Path $db)) {
   Write-Host '  JL WAS NOT FOUND ON THIS COMPUTER.' -ForegroundColor Red
   Write-Host '  Please run this on a computer that uses the JL program.' -ForegroundColor Red
-  Write-Host '  Questions? Call ECAP' -ForegroundColor Red
-  Read-Host '   Press and key to exit'
+  Write-Host '  Questions? Call ECAP at (917) 914-8655' -ForegroundColor Red
+  Read-Host '   Press Enter to exit'
   exit
   exit
 } else {
@@ -65,13 +65,13 @@ if (-not $db -or -not (Test-Path $db)) {
         
    if ($size) { Write-Host "     $size" -ForegroundColor Gray }
     Write-Host ''
-    Write-Host '  Please send THIS file to ECAP.' -ForegroundColor Green
+    Write-Host '  Call ECAP at (917) 914-8655 to send it to us. Please do not email it.' -ForegroundColor Green
     Write-Host '============================================================' -ForegroundColor Green
     Write-Host ''
     Start-Process explorer.exe -ArgumentList ('/select,"{0}"' -f $zip)
   } else {
     Write-Host '  ERROR: The zip file could not be created.' -ForegroundColor Red
-    Write-Host '  Please call ECAP at 347-598-8798' -ForegroundColor Red
+    Write-Host '  Please call ECAP at (917) 914-8655' -ForegroundColor Red
   }
   Read-Host '  Press Enter to finish'
   exit
