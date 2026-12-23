@@ -1,252 +1,185 @@
 @echo off
-setlocal EnableExtensions EnableDelayedExpansion
 title ECAP - Prepare JL Database
-color 1F
-
-set "PS64=%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe"
-set "PS32=%SystemRoot%\SysWOW64\WindowsPowerShell\v1.0\powershell.exe"
-
-REM  A carriage-return character, so progress can update one line in place
-for /f %%a in ('copy /Z "%~dpf0" nul') do set "CR=%%a"
-
-echo ============================================================
-echo    ECAP - JL Database Export Tool
-echo ============================================================
+set "ECAP_SELF=%~f0"
+set "ECAP_FILE=%~1"
+"%SystemRoot%\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -ExecutionPolicy Bypass -Command "iex ((Get-Content -LiteralPath $env:ECAP_SELF | Select-Object -Skip 13) -join [char]10)"
+if not errorlevel 1 exit /b 0
 echo.
-
-REM ============================================================
-REM  1. Find the JL database path in the registry
-REM ============================================================
-set "DBPATH="
-for /f "tokens=2,*" %%A in ('reg query "HKCU\Software\VB and VBA Program Settings\Tuition\Databases" /v Master 2^>nul ^| find /i "Master"') do set "DBPATH=%%B"
-
-if not defined DBPATH (
-    color 4F
-    echo  JL WAS NOT FOUND ON THIS COMPUTER.
-    echo.
-    echo  Please run this on a computer that uses the JL program,
-    echo  logged in as the Windows user who uses JL.
-    goto :fail
-)
-if not exist "%DBPATH%" (
-    color 4F
-    echo  JL is installed, but the database file was not found:
-    echo     %DBPATH%
-    goto :fail
-)
-
-echo  JL database found:
-echo     %DBPATH%
-echo.
-
-REM ============================================================
-REM  2. Today's date  (PowerShell first, then %DATE% as backup)
-REM ============================================================
-set "TODAY="
-for /f "usebackq delims=" %%D in (`%PS64% -NoProfile -Command "Get-Date -Format yyyy-MM-dd" 2^>nul`) do set "TODAY=%%D"
-if not defined TODAY if exist "%PS32%" for /f "usebackq delims=" %%D in (`%PS32% -NoProfile -Command "Get-Date -Format yyyy-MM-dd" 2^>nul`) do set "TODAY=%%D"
-if not defined TODAY for /f "tokens=1-3 delims=/ " %%a in ("%DATE:* =%") do set "TODAY=%%c-%%a-%%b"
-if not defined TODAY set "TODAY=JL-Database"
-
-REM ============================================================
-REM  3. The real Desktop folder (handles OneDrive redirection)
-REM ============================================================
-set "DESKTOP="
-for /f "tokens=2,*" %%X in ('reg query "HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders" /v Desktop 2^>nul ^| find /i "REG_"') do set "DESKTOP=%%Y"
-call set "DESKTOP=%DESKTOP%"
-if not exist "%DESKTOP%\" set "DESKTOP=%USERPROFILE%\Desktop"
-if not exist "%DESKTOP%\" (
-    color 4F
-    echo  Could not find your Desktop folder.
-    goto :fail
-)
-
-for %%F in ("%DBPATH%") do set "DBNAME=%%~nxF"
-set "WORKDIR=%TEMP%\ECAP_JL_Export"
-set "ZIPNAME=%TODAY% JL For ECAP.zip"
-set "ZIPPATH=%DESKTOP%\%ZIPNAME%"
-set "FLAG=%WORKDIR%\finished.flag"
-
-REM ============================================================
-REM  4. Copy the database to a temporary folder
-REM     (a copy is safe to zip even while JL is in use)
-REM ============================================================
-echo  Copying database...
-if exist "%WORKDIR%" rd /s /q "%WORKDIR%"
-md "%WORKDIR%" 2>nul
-copy /y "%DBPATH%" "%WORKDIR%\%DBNAME%" >nul
-if not exist "%WORKDIR%\%DBNAME%" (
-    color 4F
-    echo  Could not copy the database.
-    goto :fail
-)
-
-REM  Source size in MB, for the progress display
-set "SRCMB=0"
-for %%S in ("%WORKDIR%\%DBNAME%") do set /a SRCMB=%%~zS/1048576
-
-if exist "%ZIPPATH%" del /f /q "%ZIPPATH%"
-echo.
-echo  Creating zip file. This can take a few minutes.
-echo  Please do not close this window.
-echo.
-
-REM ============================================================
-REM  METHOD 1 - Compress-Archive (PowerShell 5 and later)
-REM ============================================================
-> "%WORKDIR%\run.bat" echo @echo off
->>"%WORKDIR%\run.bat" echo %PS64% -NoProfile -Command "$ProgressPreference='SilentlyContinue'; Compress-Archive -LiteralPath '%WORKDIR%\%DBNAME%' -DestinationPath '%ZIPPATH%' -Force" ^>nul 2^>^&1
->>"%WORKDIR%\run.bat" echo echo done^> "%FLAG%"
-call :runwatch
-if exist "%ZIPPATH%" goto :done
-
-REM ============================================================
-REM  METHOD 2 - JL's own zlibwapi.dll (works back to PowerShell 2)
-REM             This one prints its own progress.
-REM ============================================================
-set "DLL_PATH="
-if exist "%ProgramFiles(x86)%\Tuition\zlibwapi.dll" set "DLL_PATH=%ProgramFiles(x86)%\Tuition\zlibwapi.dll"
-if not defined DLL_PATH if exist "%ProgramFiles%\Tuition\zlibwapi.dll" set "DLL_PATH=%ProgramFiles%\Tuition\zlibwapi.dll"
-
-if defined DLL_PATH (
-    set "PS_EXE=%PS64%"
-    if exist "%PS32%" set "PS_EXE=%PS32%"
-    call :minizip
-    if exist "%ZIPPATH%" goto :done
-)
-
-REM ============================================================
-REM  METHOD 3 - tar.exe (Windows 10 1803 and later)
-REM ============================================================
-if exist "%SystemRoot%\System32\tar.exe" (
-    if exist "%ZIPPATH%" del /f /q "%ZIPPATH%"
-    > "%WORKDIR%\run.bat" echo @echo off
-    >>"%WORKDIR%\run.bat" echo "%SystemRoot%\System32\tar.exe" -a -c -f "%ZIPPATH%" -C "%WORKDIR%" "%DBNAME%" ^>nul 2^>^&1
-    >>"%WORKDIR%\run.bat" echo echo done^> "%FLAG%"
-    call :runwatch
-    if exist "%ZIPPATH%" goto :done
-)
-
-REM ============================================================
-REM  METHOD 4 - No zip tool: hand over the plain file
-REM ============================================================
-copy /y "%WORKDIR%\%DBNAME%" "%DESKTOP%\%DBNAME%" >nul
-rd /s /q "%WORKDIR%" 2>nul
-if not exist "%DESKTOP%\%DBNAME%" (
-    color 4F
-    echo  Could not prepare the file.
-    goto :fail
-)
-color 6F
-echo ============================================================
-echo  ALMOST DONE - ONE MORE STEP
-echo.
-echo  A file named  %DBNAME%  is now on your Desktop.
-echo.
-echo  Please do this:
-echo    1. RIGHT-CLICK the file %DBNAME% on your Desktop
-echo    2. Choose  Send to
-echo    3. Choose  Compressed (zipped) folder
-echo    4. Call ECAP to send us the new ZIP file
-echo.
-echo  Questions? Call ECAP at (917) 914-8655
-echo ============================================================
-echo.
-explorer /select,"%DESKTOP%\%DBNAME%"
-pause
-exit /b 0
-
-REM ============================================================
-REM  Success
-REM ============================================================
-:done
-rd /s /q "%WORKDIR%" 2>nul
-color 2F
-echo.
-echo ============================================================
-echo  DONE!
-echo.
-echo  A file named:
-echo       %ZIPNAME%
-echo  was saved to your Desktop.
-echo.
-echo  Call ECAP at (917) 914-8655 to send it to us.
-echo  Please do not email it. It has student information.
-echo ============================================================
-echo.
-explorer /select,"%ZIPPATH%"
-pause
-exit /b 0
-
-REM ============================================================
-REM  Failure
-REM ============================================================
-:fail
-rd /s /q "%WORKDIR%" 2>nul
-echo.
-echo  Please call ECAP at (917) 914-8655 and we will help you.
+echo   This tool could not run on this computer.
+echo   Please call ECAP at (917) 914-8655
 echo.
 pause
 exit /b 1
+#PSBEGIN
+# ECAP - JL Database Export
+# Makes a copy of the JL database, compresses it, and locks it so that only ECAP can open it.
+# It does not change the JL database and it does not send anything.
+#
+# Some schools lock PowerShell down ("Constrained Language Mode"). Encryption is not possible there,
+# so Ecap-Limited makes a normal zip and says clearly that it is NOT locked.
+# Keep Ecap-Limited, Ecap-Say and the last lines to plain cmdlets: no [Type]::Method calls and no New-Object.
+$EcapPublicKey = '<RSAKeyValue><Modulus>yM7h2pJ+x6C1h3q27wUOyy7rN3BhehO2sdwXnFipRy5gNv2RMuanKqNiNBpjZInSI/6MQOXKeuNZU8yHg600pqw7RKgudev5HZf1d/vd+OIpjcvhM/p1BrmO9WXuiWiKrNs9XARvMZb3QninsM+XQi/602W5015ZH8xtyFHu1FXGkhl+n+ZZXbbCKr5G1mM4CMrn4Iy7Qg3Snvp7mzieH0EeCyPYyrtb7jLMHjdQGin1/YyNxCnU0ddU1qdzgfDuR4rwL0hRKcrYLY6TMch4j3h7/NMiwA5CDotJMNUw+q+jF0Ro6AM2nSzqKsx2DPPQQe+/q+nQLo68j9LdfdtcBXmq19skzYdNMUjhTdTeDUYvjOa39VRxbmmKoJJDutnuVgiuOVl3M3o73yxyjFpXKMNBGH7HH32aJyOUcqjC+grICieDKXHMXdf5V+KvRnolOjJSOaw+/5W80zatPT8QQ7h3EkUEqb9qNPm6vX3udvy2n+hVXi9isGUVCoKJ3Nnp</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>'
+$EcapPhone = '(917) 914-8655'
 
-REM ============================================================
-REM  Subroutine: run run.bat in the background and show the
-REM  zip file growing until it signals that it has finished
-REM ============================================================
-:runwatch
-if exist "%FLAG%" del /f /q "%FLAG%"
-start "" /b cmd /c "%WORKDIR%\run.bat"
-:runwatch_loop
-if exist "%FLAG%" goto :runwatch_end
-set "CUR=0"
-for %%S in ("%ZIPPATH%") do set /a CUR=%%~zS/1048576
-<nul set /p "=!CR!  Compressing... !CUR! MB written (source %SRCMB% MB)   "
-ping -n 2 127.0.0.1 >nul
-goto :runwatch_loop
-:runwatch_end
-set "CUR=0"
-for %%S in ("%ZIPPATH%") do set /a CUR=%%~zS/1048576
-<nul set /p "=!CR!  Compressing... !CUR! MB written (source %SRCMB% MB)   "
-echo.
-del /f /q "%FLAG%" 2>nul
-del /f /q "%WORKDIR%\run.bat" 2>nul
-exit /b 0
+function Ecap-Say($text, $color) { Write-Host "  $text" -ForegroundColor $color }
 
-REM ============================================================
-REM  Subroutine: zip using JL's zlibwapi.dll
-REM ============================================================
-:minizip
-%PS_EXE% -NoProfile -ExecutionPolicy Bypass -Command ^
-  "$ErrorActionPreference = 'Stop';" ^
-  "try {" ^
-  "  $dll = $env:DLL_PATH.Replace('\','\\');" ^
-  "  $inFile = $env:WORKDIR + '\' + $env:DBNAME; $outZip = $env:ZIPPATH;" ^
-  "  $entryName = $env:DBNAME;" ^
-  "  $q = [char]34;" ^
-  "  $code = 'using System; using System.Runtime.InteropServices; public class MiniZip { [StructLayout(LayoutKind.Sequential)] public struct tm_zip { public uint tm_sec, tm_min, tm_hour, tm_mday, tm_mon, tm_year; } [StructLayout(LayoutKind.Sequential)] public struct zip_fileinfo { public tm_zip tmz_date; public uint dosDate, internal_fa, external_fa; } [DllImport(' + $q + $dll + $q + ', CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Ansi)] public static extern IntPtr zipOpen(string pathname, int append); [DllImport(' + $q + $dll + $q + ', CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Ansi)] public static extern int zipOpenNewFileInZip(IntPtr file, string filename, ref zip_fileinfo zipfi, IntPtr extrafield_local, uint size_extrafield_local, IntPtr extrafield_global, uint size_extrafield_global, string comment, int method, int level); [DllImport(' + $q + $dll + $q + ', CallingConvention = CallingConvention.StdCall)] public static extern int zipWriteInFileInZip(IntPtr file, byte[] buf, uint len); [DllImport(' + $q + $dll + $q + ', CallingConvention = CallingConvention.StdCall)] public static extern int zipCloseFileInZip(IntPtr file); [DllImport(' + $q + $dll + $q + ', CallingConvention = CallingConvention.StdCall, CharSet = CharSet.Ansi)] public static extern int zipClose(IntPtr file, string global_comment); }';" ^
-  "  Add-Type -TypeDefinition $code;" ^
-  "  if (Test-Path $outZip) { Remove-Item $outZip -Force }" ^
-  "  $zf = [MiniZip]::zipOpen($outZip, 0);" ^
-  "  if ($zf -eq [IntPtr]::Zero) { throw 'zipOpen failed' }" ^
-  "  $fi = New-Object MiniZip+zip_fileinfo;" ^
-  "  $dt = (Get-Item $inFile).LastWriteTime;" ^
-  "  $fi.tmz_date.tm_sec = $dt.Second; $fi.tmz_date.tm_min = $dt.Minute; $fi.tmz_date.tm_hour = $dt.Hour;" ^
-  "  $fi.tmz_date.tm_mday = $dt.Day; $fi.tmz_date.tm_mon = $dt.Month - 1; $fi.tmz_date.tm_year = $dt.Year;" ^
-  "  $rc = [MiniZip]::zipOpenNewFileInZip($zf, $entryName, [ref]$fi, [IntPtr]::Zero, 0, [IntPtr]::Zero, 0, $null, 8, 6);" ^
-  "  if ($rc -ne 0) { [void][MiniZip]::zipClose($zf, $null); throw 'zipOpenNewFileInZip failed' }" ^
-  "  $fs = New-Object System.IO.FileStream($inFile, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite);" ^
-  "  $buf = New-Object byte[] 4194304; $total = 0; $size = $fs.Length; $cr = [char]13;" ^
-  "  while (($n = $fs.Read($buf, 0, $buf.Length)) -gt 0) {" ^
-  "    if ($n -eq $buf.Length) { $chunk = $buf } else { $chunk = New-Object byte[] $n; [Array]::Copy($buf, $chunk, $n) }" ^
-  "    $rc = [MiniZip]::zipWriteInFileInZip($zf, $chunk, [uint32]$n);" ^
-  "    if ($rc -ne 0) { $fs.Close(); [void][MiniZip]::zipCloseFileInZip($zf); [void][MiniZip]::zipClose($zf, $null); throw 'write failed' }" ^
-  "    $total += $n;" ^
-  "    Write-Host -NoNewline ($cr + ('  Compressing... {0:N0} MB of {1:N0} MB   ' -f ($total/1MB), ($size/1MB)));" ^
-  "  }" ^
-  "  $fs.Close();" ^
-  "  [void][MiniZip]::zipCloseFileInZip($zf);" ^
-  "  [void][MiniZip]::zipClose($zf, $null);" ^
-  "  Write-Host '';" ^
-  "  exit 0;" ^
-  "} catch { exit 1 }"
-exit /b 0
+# File layout: ECAPJL01 | key id (8) | length (2) | RSA-locked keys | IV (16) | AES-256 data | HMAC-SHA256 (32)
+function Ecap-Lock($source, $target, $publicXml) {
+  $rng = New-Object System.Security.Cryptography.RNGCryptoServiceProvider
+  $aesKey = New-Object byte[] 32; $macKey = New-Object byte[] 32; $iv = New-Object byte[] 16
+  $rng.GetBytes($aesKey); $rng.GetBytes($macKey); $rng.GetBytes($iv)
+  $rsa = New-Object System.Security.Cryptography.RSACryptoServiceProvider
+  $rsa.FromXmlString($publicXml)
+  $wrapped = $rsa.Encrypt([byte[]]($aesKey + $macKey), $true)
+  $sha = New-Object System.Security.Cryptography.SHA256Managed
+  $keyId = [byte[]]($sha.ComputeHash($rsa.ExportParameters($false).Modulus)[0..7])
+  $aes = New-Object System.Security.Cryptography.RijndaelManaged
+  $aes.KeySize = 256; $aes.BlockSize = 128; $aes.Mode = 'CBC'; $aes.Padding = 'PKCS7'
+  $enc = $aes.CreateEncryptor($aesKey, $iv)
+  $hmac = New-Object System.Security.Cryptography.HMACSHA256 -ArgumentList @(,$macKey)
+  $in = $null; $out = $null
+  try {
+    $in  = New-Object System.IO.FileStream($source, [System.IO.FileMode]::Open, [System.IO.FileAccess]::Read, [System.IO.FileShare]::ReadWrite)
+    $out = New-Object System.IO.FileStream($target, [System.IO.FileMode]::Create, [System.IO.FileAccess]::ReadWrite)
+    $macStream = New-Object System.Security.Cryptography.CryptoStream($out, $hmac, [System.Security.Cryptography.CryptoStreamMode]::Write)
+    $head = [byte[]]([System.Text.Encoding]::ASCII.GetBytes('ECAPJL01') + $keyId + [BitConverter]::GetBytes([uint16]$wrapped.Length) + $wrapped + $iv)
+    $macStream.Write($head, 0, $head.Length)
+    $aesStream = New-Object System.Security.Cryptography.CryptoStream($macStream, $enc, [System.Security.Cryptography.CryptoStreamMode]::Write)
+    $zip = New-Object System.IO.Compression.GZipStream($aesStream, [System.IO.Compression.CompressionMode]::Compress, $true)
+    $name = [System.Text.Encoding]::UTF8.GetBytes([System.IO.Path]::GetFileName($source))
+    $len = [BitConverter]::GetBytes([uint16]$name.Length)
+    $zip.Write($len, 0, 2); $zip.Write($name, 0, $name.Length)
+    $buf = New-Object byte[] 4194304; $done = 0; $size = $in.Length
+    while (($n = $in.Read($buf, 0, $buf.Length)) -gt 0) {
+      $zip.Write($buf, 0, $n); $done += $n
+      Write-Host -NoNewline ("`r  Working... {0:N0} MB of {1:N0} MB   " -f ($done / 1MB), ($size / 1MB))
+    }
+    Write-Host ''
+    if ($done -ne $size) { throw 'The database could not be read to the end.' }
+    $zip.Close(); $aesStream.FlushFinalBlock()
+    try { $macStream.FlushFinalBlock() } catch { }   # finishing the one above usually finishes this one too
+    $tag = $hmac.Hash
+    if (-not $tag -or $tag.Length -ne 32) { throw 'The file could not be sealed.' }
+    $out.Write($tag, 0, $tag.Length)
+  } finally {
+    if ($in) { $in.Close() }
+    if ($out) { $out.Close() }
+  }
+}
+
+function Ecap-Limited {
+  Write-Host ''
+  Write-Host '============================================================' -ForegroundColor Cyan
+  Write-Host '   ECAP - JL Database Export' -ForegroundColor Cyan
+  Write-Host '============================================================' -ForegroundColor Cyan
+  Write-Host ''
+  $db = (Get-ItemProperty 'HKCU:\Software\VB and VBA Program Settings\Tuition\Databases' -Name Master -ErrorAction SilentlyContinue).Master
+  if (-not $db -or -not (Test-Path -LiteralPath $db)) {
+    Ecap-Say 'JL WAS NOT FOUND ON THIS COMPUTER.' Red
+    Ecap-Say "Questions? Call ECAP at $EcapPhone" Red
+    return
+  }
+  Ecap-Say 'JL database found:' Gray
+  Ecap-Say "   $db" Gray
+  Write-Host ''
+  Ecap-Say 'This computer has a security setting that does not let the tool' Yellow
+  Ecap-Say 'lock the file. ECAP must be connected to this computer to take it.' Yellow
+  Write-Host ''
+  $answer = Read-Host '  Are you on the phone with ECAP now? Type YES to continue'
+  if ($answer -ne 'YES') { Ecap-Say "Nothing was made. Please call ECAP at $EcapPhone" Yellow; return }
+  $desk = (Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders' -Name Desktop -ErrorAction SilentlyContinue).Desktop
+  if (-not $desk -or -not (Test-Path -LiteralPath $desk)) { $desk = "$env:USERPROFILE\Desktop" }
+  $tmp = Join-Path $env:TEMP 'ECAP_JL'
+  Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+  New-Item $tmp -ItemType Directory | Out-Null
+  $name = (Get-Date -Format 'yyyy-MM-dd') + ' JL For ECAP NOT LOCKED.zip'
+  $zip = Join-Path $desk $name
+  try {
+    Ecap-Say 'Copying the database...' Gray
+    Copy-Item -LiteralPath $db -Destination $tmp -ErrorAction Stop
+    Ecap-Say 'Making the zip file. This can take several minutes.' Gray
+    Ecap-Say 'Please do not close this window.' Yellow
+    Compress-Archive -Path "$tmp\*" -DestinationPath $zip -Force -ErrorAction Stop
+  } catch {
+    Remove-Item -LiteralPath $zip -Force -ErrorAction SilentlyContinue
+  }
+  Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
+  if (-not (Test-Path -LiteralPath $zip)) {
+    Ecap-Say 'THE FILE COULD NOT BE MADE.' Red
+    Ecap-Say "Please call ECAP at $EcapPhone" Red
+    return
+  }
+  Write-Host ''
+  Ecap-Say 'DONE. This file is now on your Desktop:' Green
+  Ecap-Say "   $name" Yellow
+  Write-Host ''
+  Ecap-Say 'IT IS NOT LOCKED. Do not email it or upload it.' Red
+  Ecap-Say 'ECAP will take it from this computer and delete it.' Red
+}
+
+function Ecap-Main {
+  Write-Host ''
+  Write-Host '============================================================' -ForegroundColor Cyan
+  Write-Host '   ECAP - JL Database Export' -ForegroundColor Cyan
+  Write-Host '============================================================' -ForegroundColor Cyan
+  Write-Host ''
+  $db = (Get-ItemProperty 'HKCU:\Software\VB and VBA Program Settings\Tuition\Databases' -Name Master -ErrorAction SilentlyContinue).Master
+  if (-not $db -or -not (Test-Path -LiteralPath $db)) {
+    Ecap-Say 'JL WAS NOT FOUND ON THIS COMPUTER.' Red
+    Ecap-Say 'Please run this on a computer that uses the JL program,' Red
+    Ecap-Say 'signed in to Windows as the person who uses JL.' Red
+    Ecap-Say "Questions? Call ECAP at $EcapPhone" Red
+    return
+  }
+  Ecap-Say 'JL database found:' Gray
+  Ecap-Say "   $db" Gray
+  Write-Host ''
+  if (Test-Path -LiteralPath ([System.IO.Path]::ChangeExtension($db, '.ldb'))) {
+    Ecap-Say 'JL looks open on one of your computers.' Yellow
+    Ecap-Say 'It is better to close JL everywhere first.' Yellow
+    Read-Host '  When you are ready, press Enter to continue' | Out-Null
+    Write-Host ''
+  }
+  $desk = [Environment]::GetFolderPath('Desktop')
+  if (-not $desk -or -not (Test-Path -LiteralPath $desk)) { $desk = "$env:USERPROFILE\Desktop" }
+  $name = (Get-Date -Format 'yyyy-MM-dd') + ' JL For ECAP ' + $env:COMPUTERNAME + '.ecap'
+  $target = Join-Path $desk $name
+  $work = Join-Path ([System.IO.Path]::GetTempPath()) ('ECAP_JL_' + [Guid]::NewGuid().ToString('N'))
+  $ok = $false
+  try {
+    New-Item $work -ItemType Directory -ErrorAction Stop | Out-Null
+    Ecap-Say 'Copying the database...' Gray
+    Copy-Item -LiteralPath $db -Destination $work -ErrorAction Stop
+    $copy = Join-Path $work ([System.IO.Path]::GetFileName($db))
+    Ecap-Say 'Compressing and locking the copy. This can take several minutes.' Gray
+    Ecap-Say 'Please do not close this window.' Yellow
+    Ecap-Lock $copy $target $EcapPublicKey
+    $ok = $true
+  } catch {
+    Write-Host ''
+    Ecap-Say 'THE FILE COULD NOT BE MADE.' Red
+    Ecap-Say $_.Exception.Message Red
+    Ecap-Say "Please call ECAP at $EcapPhone" Red
+    if (Test-Path -LiteralPath $target) { Remove-Item -LiteralPath $target -Force -ErrorAction SilentlyContinue }
+  } finally {
+    if (Test-Path -LiteralPath $work) { Remove-Item -LiteralPath $work -Recurse -Force -ErrorAction SilentlyContinue }
+  }
+  if (-not $ok) { return }
+  Write-Host ''
+  Write-Host '============================================================' -ForegroundColor Green
+  Ecap-Say 'DONE!' Green
+  Write-Host ''
+  Ecap-Say 'This file is now on your Desktop:' Green
+  Ecap-Say "   $name" Yellow
+  Ecap-Say ('   ({0:N0} MB)' -f ((Get-Item -LiteralPath $target).Length / 1MB)) Gray
+  Write-Host ''
+  Ecap-Say 'The file is locked. Only ECAP can open it.' Green
+  Ecap-Say "Call ECAP at $EcapPhone to send it to us." Green
+  Write-Host '============================================================' -ForegroundColor Green
+  Start-Process explorer.exe -ArgumentList ('/select,"{0}"' -f $target)
+}
+
+if ($ExecutionContext.SessionState.LanguageMode -eq 'FullLanguage') { Ecap-Main } else { Ecap-Limited }
+Write-Host ''
+Read-Host '  Press Enter to finish' | Out-Null
+exit
