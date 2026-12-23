@@ -5,7 +5,7 @@
 # Some schools lock PowerShell down ("Constrained Language Mode"). Encryption is not possible there,
 # so Ecap-Limited makes a normal zip and says clearly that it is NOT locked.
 # Keep Ecap-Limited, Ecap-Say and the last lines to plain cmdlets: no [Type]::Method calls and no New-Object.
-$EcapPublicKey = '<RSAKeyValue><Modulus>yM7h2pJ+x6C1h3q27wUOyy7rN3BhehO2sdwXnFipRy5gNv2RMuanKqNiNBpjZInSI/6MQOXKeuNZU8yHg600pqw7RKgudev5HZf1d/vd+OIpjcvhM/p1BrmO9WXuiWiKrNs9XARvMZb3QninsM+XQi/602W5015ZH8xtyFHu1FXGkhl+n+ZZXbbCKr5G1mM4CMrn4Iy7Qg3Snvp7mzieH0EeCyPYyrtb7jLMHjdQGin1/YyNxCnU0ddU1qdzgfDuR4rwL0hRKcrYLY6TMch4j3h7/NMiwA5CDotJMNUw+q+jF0Ro6AM2nSzqKsx2DPPQQe+/q+nQLo68j9LdfdtcBXmq19skzYdNMUjhTdTeDUYvjOa39VRxbmmKoJJDutnuVgiuOVl3M3o73yxyjFpXKMNBGH7HH32aJyOUcqjC+grICieDKXHMXdf5V+KvRnolOjJSOaw+/5W80zatPT8QQ7h3EkUEqb9qNPm6vX3udvy2n+hVXi9isGUVCoKJ3Nnp</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>'
+$EcapPublicKey = '<RSAKeyValue><Modulus>zi8XfAEqkJbm8NEIAG1QaA0tqvSiHa9wyYSG9F6AbT4hUjnpvRacszj9J72mr8pRqATaTB8thOBKZK3EMM0NUQ+YRfBMEHeThBG+mwdNtZBiVg0LzCulUdWWHH3NMixcUQ37m6vVQwO6LImTaQZTgisnhSUkf+vGDdzpSa7JQhNhcmfpTHDT0uIX741T7YLK0iz5RmFjmKtERLxUZHU9q6WaJqLt81oQ7mIF7pJ96UYOYwomsht6FmQPiIqvZj+J+bpe854N6O3saJ6YQTf29PWDN1hAjMpF2QC+0YGGWtfJmUMc+LKagQWN/hcyCzS7PNlAFZkRfx1cj0sCqwMtrVa0HtRoorqUy204t5K9JYAPwOwW3mB/JHpA2TuR8q6mAAUpD4jD668AxQDIwCq8bTBktGHulHDeLJHhWmead2XH5zdxdK/c56mqCb2Qf9ypsOKlMCNbU3SihzEkDhkS3A7nxeHDdj4mhCzHaibJvyifNNi0Svy9htvnNCH13HeV</Modulus><Exponent>AQAB</Exponent></RSAKeyValue>'
 $EcapPhone = '(917) 914-8655'
 
 function Ecap-Say($text, $color) { Write-Host "  $text" -ForegroundColor $color }

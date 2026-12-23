@@ -10,8 +10,8 @@ Use a computer that has the JL program, signed in to Windows as the person who u
 
 1. Close JL on every computer, if you can.
 2. Download the tool with the link above.
-3. Open the downloaded file, **Send-JL-to-ECAP.zip**.
-4. Double-click **Send JL to ECAP**.
+3. Right-click the downloaded file, **Send-JL-to-ECAP.zip**, and choose **Extract All**.
+4. In the new folder, double-click **Send JL to ECAP**.
 5. Wait for the green **DONE!** message. It can take several minutes, so please don't close the window.
 6. A new file is now on your Desktop. Its name has today's date and your computer's name, like `2026-12-23 JL For ECAP OFFICE1.ecap`.
 7. Call us at **(917) 914-8655** and we'll tell you how to send it.
@@ -23,6 +23,7 @@ Use a computer that has the JL program, signed in to Windows as the person who u
 | What you see | What to do |
 |---|---|
 | Windows warns that it doesn't recognize the file | This is common for small tools like this one. If you downloaded it from this page, click **More info**, then **Run anyway**, or just **Run**. Not sure? Call us first. |
+| Your antivirus or browser says **virus** or **threat** | Don't open it and don't turn off your antivirus. Call us. |
 | It's **blocked by group policy** or by your administrator | Use the [online version](https://github.com/ibtinker/jl_copy/raw/main/Send-JL-to-ECAP-online.zip). Open the zip and double-click the shortcut inside. It needs internet. |
 | **...does not let the tool lock the file** | Call us. We need to be connected to your computer to take the file safely. |
 | **JL was not found on this computer** | Try a computer where you use JL, signed in as the person who uses it. |
@@ -39,4 +40,4 @@ Use a computer that has the JL program, signed in to Windows as the person who u
 - It doesn't install anything.
 - On a few computers with strict security settings it can't lock the file. It tells you so, and makes an unlocked zip only if you're on the phone with us.
 
-You can read everything it does in [Send JL to ECAP.bat](Send%20JL%20to%20ECAP.bat). The online version runs the same steps from [copy_jl.ps1](copy_jl.ps1).
+You can read everything it does in [copy_jl.ps1](copy_jl.ps1).
